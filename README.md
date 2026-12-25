@@ -24,16 +24,26 @@
 ### 1) 준비물
 
 - 서버 한 대(집 PC·NAS·클라우드 VM). Docker 또는 Python 3.11+와 ffmpeg
-- 국가교통정보센터 ITS 오픈 API 키(its.go.kr 공개 데이터에서 발급, CCTV 정보)
+- 국가교통정보센터 ITS 오픈 API 키(무료). [its.go.kr](https://www.its.go.kr) 회원가입·로그인 후 오픈 API에서 CCTV 정보 인증키를 신청합니다. 공공데이터포털의 「국토교통부_CCTV 화상자료」에서 활용신청을 눌러도 ITS 누리집으로 연결됩니다.
 - 휴대폰에 Traccar Client 앱
 
-### 2) 설정
+### 2) 설정과 점검
+
+Docker 없이:
 
 ```bash
-cp config.example.toml config.toml
+python -m venv .venv && . .venv/bin/activate && pip install -e .
+gps2cctv setup        # API 키를 붙여넣고 Enter 두 번 → config.toml 생성 후 자동 점검
 ```
 
-`config.toml` 에서 두 가지만 고치면 됩니다.
+`setup` 은 키와 Traccar 기기 식별자만 묻고 `config.toml`(본인만 읽기 권한)을 만든 뒤 바로 `check` 를 실행합니다. `check` 는 저장 폴더·ffmpeg·수신 포트를 확인하고, ITS API를 실제로 불러 주변 카메라 목록을 받은 다음 카메라 하나의 영상 조각까지 받아 봅니다. 휴대폰 앱에 넣을 서버 주소와 기기 식별자도 알려 줍니다.
+
+```bash
+gps2cctv --config config.toml check                        # 다시 점검(기본 위치: 서울시청)
+gps2cctv --config config.toml check --lat 35.17 --lon 129.07  # 자주 다니는 곳 주변으로 점검
+```
+
+Docker: `config.example.toml` 을 `config.toml` 로 복사해 두 가지만 고친 뒤 점검합니다.
 
 ```toml
 [[devices]]
@@ -43,20 +53,16 @@ id = "my-phone-7f3a9c2e51"   # Traccar 앱의 '기기 식별자'와 똑같이(10
 api_key = "발급받은 키"       # 또는 환경 변수 GPS2CCTV_ITS_API_KEY
 ```
 
-### 3) 실행
-
-Docker:
-
 ```bash
-GPS2CCTV_ITS_API_KEY=발급받은키 docker compose up -d --build
-docker compose logs -f                      # '녹화 대기 시작', '통과 감지', '클립 saved'
+docker compose run --rm gps2cctv --config /config/config.toml check
 ```
 
-Docker 없이:
+### 3) 실행
 
 ```bash
-python -m venv .venv && . .venv/bin/activate && pip install -e .
-gps2cctv --config config.toml serve
+gps2cctv --config config.toml serve          # Docker 없이
+docker compose up -d --build                 # Docker
+docker compose logs -f                       # '녹화 대기 시작', '통과 감지', '클립 saved'
 ```
 
 ### 4) 휴대폰 설정
@@ -102,11 +108,11 @@ gps2cctv --config config.toml clips mark --device <기기ID> --time 2026-10-27T1
 | 저장 시 암호화 | 미구현. DB·클립·버퍼 파일은 실행 계정만 읽을 수 있는 권한(파일 0600, 폴더 0700)으로만 보호 |
 | 영상 속 차량·번호판·얼굴 인식 | 하지 않음(설계상 제외) |
 
-검증 방법: 테스트 192개. 그중 통합 테스트는 ffmpeg로 실제 실시간 HLS 스트림을 띄우고, Traccar 형식 HTTP로 GPS를 실시간 전송해 카메라 앞을 지나간 뒤 저장된 mp4 길이가 "통과 구간 + 앞뒤 2초 + 시각 오차"와 맞는지 ffprobe로 확인합니다.
+검증 방법: 테스트 205개. 그중 통합 테스트는 ffmpeg로 실제 실시간 HLS 스트림을 띄우고, Traccar 형식 HTTP로 GPS를 실시간 전송해 카메라 앞을 지나간 뒤 저장된 mp4 길이가 "통과 구간 + 앞뒤 2초 + 시각 오차"와 맞는지 ffprobe로 확인합니다.
 
 ### 주의
 
-- **ITS API 형식**: 파라미터(`apiKey`, `type`, `cctvType`, `minX`…`maxY`, `getType`)와 응답 필드(`cctvurl`, `coordx`, `coordy`, `cctvname`)는 공개 자료를 기준으로 맞췄으며, 실제 키로는 아직 검증하지 않았습니다. JSON·XML 응답을 모두 처리합니다. 처음 실행할 때 로그에 `ITS 타일 … 갱신: 카메라 N대`가 나오는지 확인하세요. 0대면 `cctv_type = 1`로 바꿔 보세요.
+- **ITS API 형식**: 파라미터(`apiKey`, `type`, `cctvType`, `minX`…`maxY`, `getType`)와 응답 필드(`cctvurl`, `coordx`, `coordy`, `cctvname`)는 공개 자료를 기준으로 맞췄으며, 실제 키로는 아직 검증하지 않았습니다. JSON·XML 응답을 모두 처리합니다. 처음에는 `gps2cctv check` 로 실제 응답을 확인하세요. 카메라가 0대거나 형식 오류가 나면 출력 내용을 그대로 이슈로 남겨 주세요(키는 `***`로 가려집니다). 0대면 `cctv_type = 1`로 바꿔 보세요.
 - **ITS 스트림의 실제 지연·시각 태그 여부**는 아직 확인되지 않았습니다. 시각 태그가 없으면 앞뒤 여유가 2초보다 길어집니다(기본 각 6~8.5초). 카메라 화면의 시계와 비교해 `stream_delay_seconds`를 맞추면 줄일 수 있습니다.
 - 공공데이터 이용 조건(공공누리 유형 등)은 ITS 누리집에서 확인하세요. 저장한 클립은 본인 사고·분쟁 증거 보관 용도로만 쓰고, 다른 사람이 함께 찍힌 영상을 공개·배포하지 마세요.
 - 클립은 법적 증거 효력을 보증하지 않습니다. 원본이 필요하면 도로 관리 기관에 정식으로 보존·제공을 요청하세요(`incident`·`preservation` 명령이 요청 초안을 만들어 줍니다).

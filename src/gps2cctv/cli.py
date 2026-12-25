@@ -334,6 +334,22 @@ def cmd_purge(args, conn, settings) -> int:
     return 0 if report.verified else 1
 
 
+def cmd_setup(args, conn, settings) -> int:
+    from .live.check import run_setup
+
+    try:
+        return run_setup(Path(args.config or "config.toml"))
+    except (EOFError, KeyboardInterrupt):
+        print("\n설정을 중단했습니다.", file=sys.stderr)
+        return 130
+
+
+def cmd_check(args, conn, settings) -> int:
+    from .live.check import run_check
+
+    return run_check(Path(args.config or "config.toml"), lat=args.lat, lon=args.lon)
+
+
 def cmd_serve(args, conn, settings) -> int:
     import logging
 
@@ -568,6 +584,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--verbose", action="store_true", help="자세한 로그")
     p.set_defaults(no_conn=True)
 
+    p = add(
+        groups,
+        "setup",
+        cmd_setup,
+        "처음 설정: API 키와 기기 식별자를 물어 설정 파일(기본 config.toml)을 만들고 점검",
+    )
+    p.set_defaults(no_settings=True)
+    p = add(
+        groups,
+        "check",
+        cmd_check,
+        "실행 전 점검: 설정·저장 폴더·ffmpeg·포트와 ITS API·CCTV 영상을 실제로 받아 확인",
+    )
+    p.add_argument("--lat", type=float, default=37.5665, help="점검 위치 위도 (기본: 서울시청)")
+    p.add_argument("--lon", type=float, default=126.9780, help="점검 위치 경도")
+    p.set_defaults(no_settings=True)
+
     clips = groups.add_parser("clips", help="자동 저장된 CCTV 클립")
     clips_sub = clips.add_subparsers(dest="cmd", required=True, metavar="<하위 명령>")
     p = add(clips_sub, "list", cmd_clips_list, "저장된 클립 목록")
@@ -603,6 +636,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if getattr(args, "no_settings", False):
+            return args.func(args, None, None)
         settings = load_settings(Path(args.config) if args.config else None)
         if getattr(args, "no_conn", False):
             return args.func(args, None, settings)

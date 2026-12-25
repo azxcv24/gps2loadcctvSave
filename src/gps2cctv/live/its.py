@@ -123,6 +123,28 @@ def its_records(
     return records
 
 
+def its_query_url(
+    cfg: ItsConfig,
+    road_type: str,
+    *,
+    min_lon: float,
+    max_lon: float,
+    min_lat: float,
+    max_lat: float,
+) -> str:
+    params = {
+        "apiKey": cfg.api_key,
+        "type": road_type,
+        "cctvType": cfg.cctv_type,
+        "minX": f"{min_lon:.6f}",
+        "maxX": f"{max_lon:.6f}",
+        "minY": f"{min_lat:.6f}",
+        "maxY": f"{max_lat:.6f}",
+        "getType": "json",
+    }
+    return f"{cfg.endpoint}?{urlencode(params)}"
+
+
 Tile = tuple[int, int]
 
 
@@ -182,17 +204,14 @@ class ItsCatalog:
 
     def _url(self, tile: Tile, road_type: str) -> str:
         size = self.cfg.tile_degrees
-        params = {
-            "apiKey": self.cfg.api_key,
-            "type": road_type,
-            "cctvType": self.cfg.cctv_type,
-            "minX": f"{tile[1] * size:.6f}",
-            "maxX": f"{(tile[1] + 1) * size:.6f}",
-            "minY": f"{tile[0] * size:.6f}",
-            "maxY": f"{(tile[0] + 1) * size:.6f}",
-            "getType": "json",
-        }
-        return f"{self.cfg.endpoint}?{urlencode(params)}"
+        return its_query_url(
+            self.cfg,
+            road_type,
+            min_lon=tile[1] * size,
+            max_lon=(tile[1] + 1) * size,
+            min_lat=tile[0] * size,
+            max_lat=(tile[0] + 1) * size,
+        )
 
     def refresh_tile(self, tile: Tile) -> int:
         """타일 하나를 동기적으로 갱신하고 받은 카메라 수를 돌려준다."""
