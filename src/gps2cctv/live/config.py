@@ -249,7 +249,7 @@ def parse_live_config(data: dict[str, Any], base_dir: Path) -> LiveConfig:
 
 def load_live_config(path: Path) -> LiveConfig:
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError as exc:
         raise ConfigError(f"설정 파일이 없습니다: {path}") from exc
     except IsADirectoryError as exc:

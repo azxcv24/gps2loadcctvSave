@@ -16,9 +16,11 @@ Traccar Client 앱의 OsmAnd 프로토콜을 그대로 받는다. 앱의 서버 
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import math
+import os
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -260,6 +262,13 @@ def device_ids_in(fixes: Iterable[Fix]) -> set[str]:
     return {f.device_id for f in fixes}
 
 
+class _HttpServer(ThreadingHTTPServer):
+    # 윈도우의 SO_REUSEADDR 는 이미 다른 프로세스가 쓰는 포트에도 겹쳐 열리므로 끈다
+    # (serve 를 두 번 켜면 오류로 알려야 한다).
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
 class GpsHttpServer:
     """Traccar 호환 위치 수신 HTTP 서버."""
 
@@ -326,8 +335,17 @@ class GpsHttpServer:
                     return
                 self._handle(self.rfile.read(length) if length > 0 else b"")
 
-        self.httpd = ThreadingHTTPServer((host, port), Handler)
-        self.httpd.daemon_threads = True
+        try:
+            self.httpd = _HttpServer((host, port), Handler)
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                raise IngestError(
+                    f"{port} 포트를 이미 쓰고 있습니다. gps2cctv serve 가 이미 켜져 있는지 확인하거나 "
+                    "설정의 [server] port 를 바꾸세요."
+                ) from exc
+            raise IngestError(
+                f"{host}:{port} 에서 GPS 수신을 시작할 수 없습니다: {exc.strerror or exc}"
+            ) from exc
 
     @property
     def port(self) -> int:

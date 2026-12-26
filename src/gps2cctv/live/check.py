@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 import socket
+import subprocess
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -64,11 +65,29 @@ def local_addresses(listen: str) -> list[str]:
     return found or ["<이 컴퓨터의 IP 주소>"]
 
 
+def tailscale_address() -> str | None:
+    """Tailscale 이 켜져 있으면 이 컴퓨터의 Tailscale 주소(휴대폰이 LTE 에서도 접속 가능)."""
+    exe = shutil.which("tailscale")
+    if not exe:
+        return None
+    try:
+        done = subprocess.run(
+            [exe, "ip", "-4"], capture_output=True, text=True, timeout=5, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    words = done.stdout.split() if done.returncode == 0 else []
+    return words[0] if words else None
+
+
 def _check_port(listen: str, port: int) -> tuple[bool, str]:
     family = socket.AF_INET6 if ":" in listen else socket.AF_INET
     try:
         with socket.socket(family, socket.SOCK_STREAM) as sock:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if os.name == "nt":  # 윈도우의 SO_REUSEADDR 는 사용 중인 포트도 열어 버림
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((listen, port))
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE:
@@ -141,6 +160,7 @@ def run_check(
     fetch: Fetcher = http_fetch,
     out: Out = print,
     live: LiveConfig | None = None,
+    tailscale: Callable[[], str | None] = tailscale_address,
 ) -> int:
     result = CheckResult()
     secret = os.environ.get(ITS_API_KEY_ENV) or None
@@ -262,11 +282,21 @@ def run_check(
             )
 
     addresses = local_addresses(live.server.listen)
+    port = live.server.port
+    ts = tailscale() if live.server.listen in ("0.0.0.0", "", "::") else None
     out("")
     out("휴대폰 Traccar 앱 설정:")
-    out(f"  - 서버 주소: http://{addresses[0]}:{live.server.port}")
-    out("    (같은 와이파이에서만 됩니다. 운전 중에 쓰려면 공유기 포트 포워딩이나 Tailscale 등으로")
-    out("     밖에서도 이 컴퓨터에 접속되게 한 뒤 그 주소를 넣으세요. docs/TRACCAR_SETUP.md 참고)")
+    if ts:
+        out(f"  - 서버 주소: http://{ts}:{port}  (Tailscale — 운전 중 LTE 에서도 접속됨)")
+        out(f"    같은 와이파이에서만 쓸 때는 http://{addresses[0]}:{port} 도 됩니다.")
+    else:
+        out(f"  - 서버 주소: http://{addresses[0]}:{port}")
+        out(
+            "    (같은 와이파이에서만 됩니다. 운전 중에 쓰려면 이 컴퓨터와 휴대폰에 Tailscale 을 설치해"
+        )
+        out(
+            "     같은 계정으로 로그인한 뒤 다시 점검하면 그 주소를 알려 줍니다. docs/TRACCAR_SETUP.md 참고)"
+        )
     out(f"  - 기기 식별자: {live.devices[0].id}")
     out("  - 전송 간격: 1~5초, 위치 정확도: 높음")
     out("")
@@ -317,7 +347,8 @@ def render_config(api_key: str, device_id: str, device_name: str = "내 휴대�
 def _write_private(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)
+    if hasattr(os, "fchmod"):  # 윈도우(3.12 이하)에는 없음
+        os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(text)
 

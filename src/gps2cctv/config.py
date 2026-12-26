@@ -149,7 +149,7 @@ def load_settings(path: Path | None) -> Settings:
     if path is None:
         return base.validate()
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError as exc:
         raise ConfigError(f"설정 파일이 없습니다: {path}") from exc
     except IsADirectoryError as exc:

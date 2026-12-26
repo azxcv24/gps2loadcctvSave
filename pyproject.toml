@@ -8,7 +8,8 @@ version = "0.2.0"
 description = "GPS 기반 사고 증거 보존 및 공식 CCTV 보존 요청 보조 도구 (연구용)"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+# 윈도우에는 시스템 시간대 데이터가 없어 zoneinfo 가 tzdata 패키지를 씀
+dependencies = ["tzdata; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

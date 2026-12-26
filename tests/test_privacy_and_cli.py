@@ -129,7 +129,7 @@ class TestCli:
     def test_end_to_end(self, tmp_path, capsys):
         db = tmp_path / "data" / "t.sqlite3"
         assert self.run(db, "init") == 0
-        assert stat.S_IMODE(os.stat(db).st_mode) == 0o600
+        assert os.name == "nt" or stat.S_IMODE(os.stat(db).st_mode) == 0o600
         assert self.run(db, "source", "register", str(FIXTURES / "sources.json")) == 0
         # 정책 검토 전에는 동기화 거부(종료 코드 3)
         assert self.run(db, "camera", "sync", "synthetic-city") == 3
@@ -178,7 +178,7 @@ class TestCli:
 
         export = tmp_path / "exports" / "report.json"
         assert self.run(db, "incident", "report", incident_id, "--json", "--out", str(export)) == 0
-        assert stat.S_IMODE(os.stat(export).st_mode) == 0o600
+        assert os.name == "nt" or stat.S_IMODE(os.stat(export).st_mode) == 0o600
         report = json.loads(export.read_text(encoding="utf-8"))
         candidate = next(c for c in report["candidates"] if not c["needs_manual_review"])
         capsys.readouterr()
@@ -204,8 +204,8 @@ def test_existing_files_are_restricted_to_owner(tmp_path):
     out = tmp_path / "report.json"
     out.touch(mode=0o644)
     assert main(["--db", str(db), "init"]) == 0
-    assert stat.S_IMODE(os.stat(db).st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(os.stat(db).st_mode) == 0o600
     from gps2cctv.cli import _write_private
 
     _write_private(out, "{}")
-    assert stat.S_IMODE(os.stat(out).st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(os.stat(out).st_mode) == 0o600

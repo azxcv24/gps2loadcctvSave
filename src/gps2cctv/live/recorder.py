@@ -147,9 +147,13 @@ class StreamRecorder:
                 )
                 if needed:
                     keep.append(seg)
-                else:
+                    continue
+                try:
                     seg.path.unlink(missing_ok=True)
-                    removed += 1
+                except OSError:  # 윈도우에서 다른 곳이 읽는 중이면 지울 수 없다 → 다음에 다시
+                    keep.append(seg)
+                    continue
+                removed += 1
             self.segments = keep
         return removed
 

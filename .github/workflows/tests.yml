@@ -1,0 +1,80 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: ffmpeg (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - name: ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Install
+        run: python -m pip install -e ".[dev]" ruff
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+      - name: Tests
+        run: python -m pytest -q
+
+  windows-installer:
+    name: Windows installer and serve smoke test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run windows\install.ps1 unattended (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows\install.ps1 -ApiKey ci-dummy-key-0000 -Unattended
+          if ($LASTEXITCODE -ne 0) { throw "installer exit code $LASTEXITCODE" }
+          if (-not (Test-Path config.toml)) { throw "config.toml missing" }
+          if (-not (Test-Path .venv\Scripts\gps2cctv.exe)) { throw "gps2cctv.exe missing" }
+          if (-not (Get-NetFirewallRule -DisplayName gps2cctv -ErrorAction SilentlyContinue)) { throw "firewall rule missing" }
+          Get-Content config.toml
+      - name: serve accepts a GPS fix and a second serve is refused
+        shell: powershell
+        run: |
+          $env:PYTHONUTF8 = "1"
+          $serve = Start-Process -FilePath .venv\Scripts\gps2cctv.exe -ArgumentList "--config", "config.toml", "serve" -PassThru -NoNewWindow -RedirectStandardError serve.log
+          Start-Sleep -Seconds 10
+          $health = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5055/health
+          if ($health.StatusCode -ne 200) { throw "health $($health.StatusCode)" }
+          $id = (Select-String -Path config.toml -Pattern '^id = "(.+)"').Matches[0].Groups[1].Value
+          $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+          $fix = Invoke-WebRequest -UseBasicParsing -Method Post "http://127.0.0.1:5055/?id=$id&lat=37.5665&lon=126.978&timestamp=$ts&speed=0&accuracy=5"
+          if ($fix.StatusCode -ne 200) { throw "fix $($fix.StatusCode)" }
+          $second = Start-Process -FilePath .venv\Scripts\gps2cctv.exe -ArgumentList "--config", "config.toml", "serve" -PassThru -NoNewWindow -Wait -RedirectStandardError second.log
+          Get-Content second.log
+          if ($second.ExitCode -eq 0) { throw "second serve should fail while the port is in use" }
+          if (-not (Select-String -Path second.log -Pattern "5055" -Quiet)) { throw "second serve did not explain the busy port" }
+          Stop-Process -Id $serve.Id
+          Get-Content serve.log
+      - name: check runs (ITS call fails with the dummy key)
+        shell: powershell
+        run: |
+          $env:PYTHONUTF8 = "1"
+          .venv\Scripts\gps2cctv.exe --config config.toml check
+          "check exit code: $LASTEXITCODE"
+          exit 0

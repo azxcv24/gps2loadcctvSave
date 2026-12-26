@@ -21,6 +21,8 @@
 
 ## 빠른 시작
 
+> **윈도우 PC**라면 [`docs/WINDOWS.md`](docs/WINDOWS.md) 를 따라 하세요. `windows\install.bat` 더블클릭 한 번으로 Python·ffmpeg 설치부터 설정·방화벽·자동 실행까지 끝납니다.
+
 ### 1) 준비물
 
 - 서버 한 대(집 PC·NAS·클라우드 VM). Docker 또는 Python 3.11+와 ffmpeg
@@ -108,7 +110,7 @@ gps2cctv --config config.toml clips mark --device <기기ID> --time 2026-10-27T1
 | 저장 시 암호화 | 미구현. DB·클립·버퍼 파일은 실행 계정만 읽을 수 있는 권한(파일 0600, 폴더 0700)으로만 보호 |
 | 영상 속 차량·번호판·얼굴 인식 | 하지 않음(설계상 제외) |
 
-검증 방법: 테스트 205개. 그중 통합 테스트는 ffmpeg로 실제 실시간 HLS 스트림을 띄우고, Traccar 형식 HTTP로 GPS를 실시간 전송해 카메라 앞을 지나간 뒤 저장된 mp4 길이가 "통과 구간 + 앞뒤 2초 + 시각 오차"와 맞는지 ffprobe로 확인합니다.
+검증 방법: 테스트 209개(GitHub Actions에서 리눅스·윈도우 모두 실행, 윈도우 설치 스크립트도 실제로 돌려 봄). 그중 통합 테스트는 ffmpeg로 실제 실시간 HLS 스트림을 띄우고, Traccar 형식 HTTP로 GPS를 실시간 전송해 카메라 앞을 지나간 뒤 저장된 mp4 길이가 "통과 구간 + 앞뒤 2초 + 시각 오차"와 맞는지 ffprobe로 확인합니다.
 
 ### 주의
 
@@ -613,6 +615,9 @@ scripts/              합성 fixture 생성기
 docs/PLAN.md          실행 계획과 문서 검토 결과
 docs/decisions/       설계 결정 기록(ADR)
 docs/TRACCAR_SETUP.md Traccar 앱 설정 가이드
+docs/WINDOWS.md       윈도우 PC 설치·사용 가이드
+windows/              윈도우 설치(install.bat)·실행(start.bat)·점검(check.bat) 스크립트
+.github/workflows/    리눅스·윈도우 자동 테스트
 config.example.toml   설정 예시(기본값)
 Dockerfile, docker-compose.yml  서버 실행
 ```

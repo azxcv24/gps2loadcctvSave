@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import stat
 from pathlib import Path
@@ -212,7 +213,7 @@ def test_setup_writes_private_config_and_runs_check(tmp_path, capsys):
     )
     assert code == 0
     assert checked == [config]
-    assert stat.S_IMODE(config.stat().st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(config.stat().st_mode) == 0o600
     text = config.read_text(encoding="utf-8")
     assert f'api_key = "{KEY}"' in text
     assert 'id = "phone-' in text
@@ -249,3 +250,59 @@ def test_setup_via_cli_handles_eof(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", eof)
     assert main(["--config", str(tmp_path / "config.toml"), "setup"]) == 130
     assert not (tmp_path / "config.toml").exists()
+
+
+def test_check_shows_tailscale_address(tmp_path, capsys):
+    config = write_config(tmp_path)
+    web = FakeWeb({ENDPOINT: b'{"response": {"data": []}}'})
+    run_check(config, fetch=web, tailscale=lambda: "100.101.102.103")
+    out = capsys.readouterr().out
+    port = config.read_text(encoding="utf-8").split("port = ")[1].split()[0]
+    assert f"서버 주소: http://100.101.102.103:{port}  (Tailscale" in out
+
+
+def test_tailscale_address_reads_cli(monkeypatch):
+    import subprocess
+
+    from gps2cctv.live import check
+
+    monkeypatch.setattr(check.shutil, "which", lambda name: "/usr/bin/tailscale")
+
+    def fake_run(cmd, **kwargs):
+        assert cmd == ["/usr/bin/tailscale", "ip", "-4"]
+        return subprocess.CompletedProcess(cmd, 0, stdout="100.64.0.7\n", stderr="")
+
+    monkeypatch.setattr(check.subprocess, "run", fake_run)
+    assert check.tailscale_address() == "100.64.0.7"
+
+    monkeypatch.setattr(
+        check.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="not logged in"),
+    )
+    assert check.tailscale_address() is None
+    monkeypatch.setattr(check.shutil, "which", lambda name: None)
+    assert check.tailscale_address() is None
+
+
+def test_config_with_utf8_bom_loads(tmp_path):
+    from gps2cctv.live.config import load_live_config
+
+    path = tmp_path / "config.toml"
+    path.write_bytes(b"\xef\xbb\xbf" + render_config(KEY, "phone-abcdef123456").encode())
+    assert load_live_config(path).devices[0].id == "phone-abcdef123456"
+    assert main(["--config", str(path), "--db", str(tmp_path / "db.sqlite3"), "init"]) == 0
+
+
+def test_serve_port_in_use_is_clear_error(tmp_path):
+    from gps2cctv.errors import Gps2CctvError
+    from gps2cctv.live.ingest import GpsHttpServer
+
+    first = GpsHttpServer("127.0.0.1", 0, allowed_devices=frozenset({"a"}), on_fix=lambda f: None)
+    try:
+        with pytest.raises(Gps2CctvError, match="이미 쓰고 있습니다"):
+            GpsHttpServer(
+                "127.0.0.1", first.port, allowed_devices=frozenset({"a"}), on_fix=lambda f: None
+            )
+    finally:
+        first.httpd.server_close()

@@ -35,7 +35,8 @@ def _write_private(path: Path, text: str) -> None:
         fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
     except OSError as exc:
         raise Gps2CctvError(f"파일로 저장할 수 없습니다: {path} ({exc.strerror})") from exc
-    os.fchmod(fd, 0o600)  # 이미 있던 파일도 소유자 전용으로
+    if hasattr(os, "fchmod"):  # 윈도우(3.12 이하)에는 없음
+        os.fchmod(fd, 0o600)  # 이미 있던 파일도 소유자 전용으로
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(text)
 
@@ -633,6 +634,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        # 윈도우에서 출력을 파일로 돌리면 cp949 로 쓰는데, 못 쓰는 문자 때문에 멈추지 않게
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

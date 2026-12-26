@@ -87,7 +87,7 @@ def _number(
 
 def _load_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError as exc:
         raise CatalogError(f"파일이 없습니다: {path}") from exc
     except json.JSONDecodeError as exc:
