@@ -306,3 +306,45 @@ def test_serve_port_in_use_is_clear_error(tmp_path):
             )
     finally:
         first.httpd.server_close()
+
+
+def test_check_suggests_simulate_for_working_camera(tmp_path, capsys):
+    config = write_config(tmp_path)
+    assert run_check(config, fetch=happy_web(), tailscale=lambda: None) == 0
+    out = capsys.readouterr().out
+    assert "simulate --lat 37.460000 --lon 127.040000" in out
+
+
+def test_its_endpoint_must_be_https(tmp_path, capsys):
+    path = tmp_path / "config.toml"
+    path.write_text(
+        render_config(KEY, "phone-abcdef123456").replace(
+            "[its]\n", '[its]\nendpoint = "http://openapi.its.go.kr:9443/cctvInfo"\n'
+        ),
+        encoding="utf-8",
+    )
+    assert run_check(path) == 1
+    assert "https://" in capsys.readouterr().out
+
+
+def test_check_recognizes_running_serve(tmp_path, capsys):
+    import re
+    import threading
+
+    from gps2cctv.live.ingest import GpsHttpServer
+
+    config = write_config(tmp_path)
+    port = int(re.search(r"port = (\d+)", config.read_text(encoding="utf-8")).group(1))
+    server = GpsHttpServer(
+        "0.0.0.0", port, allowed_devices=frozenset({"phone-abcdef123456"}), on_fix=lambda fix: None
+    )
+    thread = threading.Thread(target=server.httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert run_check(config, fetch=happy_web(), tailscale=lambda: None) == 0
+    finally:
+        server.httpd.shutdown()
+        server.httpd.server_close()
+    out = capsys.readouterr().out
+    assert "[정상] GPS 수신 포트: serve 가 이미 실행 중입니다(받은 위치 0개" in out
+    assert "simulate --lat" in out

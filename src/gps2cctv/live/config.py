@@ -205,6 +205,9 @@ def parse_live_config(data: dict[str, Any], base_dir: Path) -> LiveConfig:
             raise ConfigError("[its] road_types 는 'ex'(고속도로), 'its'(국도) 중에서 고르세요.")
         if not 0.01 <= its.tile_degrees <= 1.0:
             raise ConfigError("[its] tile_degrees 는 0.01~1.0 사이여야 합니다.")
+        if not its.endpoint.startswith("https://"):
+            # serve 의 정책 검사가 https 가 아닌 공식 엔드포인트를 거부하므로 미리 알린다
+            raise ConfigError("[its] endpoint 는 https:// 로 시작해야 합니다.")
         its = replace(its, api_key=api_key)
 
     camera_files = []

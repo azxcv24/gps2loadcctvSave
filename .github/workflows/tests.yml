@@ -53,7 +53,7 @@ jobs:
           if (-not (Test-Path .venv\Scripts\gps2cctv.exe)) { throw "gps2cctv.exe missing" }
           if (-not (Get-NetFirewallRule -DisplayName gps2cctv -ErrorAction SilentlyContinue)) { throw "firewall rule missing" }
           Get-Content config.toml
-      - name: serve accepts a GPS fix and a second serve is refused
+      - name: serve accepts GPS fixes, a second serve is refused, simulate drives past a point
         shell: powershell
         run: |
           $env:PYTHONUTF8 = "1"
@@ -69,6 +69,10 @@ jobs:
           Get-Content second.log
           if ($second.ExitCode -eq 0) { throw "second serve should fail while the port is in use" }
           if (-not (Select-String -Path second.log -Pattern "5055" -Quiet)) { throw "second serve did not explain the busy port" }
+          .venv\Scripts\gps2cctv.exe --config config.toml simulate --lat 37.5665 --lon 126.978 --speed 200 --before 100 --after 50 --interval 0.2
+          if ($LASTEXITCODE -ne 0) { throw "simulate exit code $LASTEXITCODE" }
+          $after = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5055/health).Content | ConvertFrom-Json
+          if ($after.accepted -lt 5) { throw "simulate fixes were not accepted: $($after.accepted)" }
           Stop-Process -Id $serve.Id
           Get-Content serve.log
       - name: check runs (ITS call fails with the dummy key)

@@ -351,6 +351,36 @@ def cmd_check(args, conn, settings) -> int:
     return run_check(Path(args.config or "config.toml"), lat=args.lat, lon=args.lon)
 
 
+def cmd_simulate(args, conn, settings) -> int:
+    from .live.config import load_live_config
+    from .live.simulate import (
+        SimulateError,
+        build_route,
+        default_server,
+        parse_point,
+        run_simulation,
+    )
+
+    live = load_live_config(Path(args.config or "config.toml"))
+    waypoints = [parse_point(v) for v in args.via or []]
+    if args.lat is not None or args.lon is not None:
+        if args.lat is None or args.lon is None:
+            raise SimulateError("--lat 과 --lon 을 함께 주세요.")
+        waypoints.insert(0, parse_point(f"{args.lat},{args.lon}"))
+    device = args.device or live.devices[0].id
+    if device not in live.device_ids():
+        raise SimulateError(f"설정에 없는 기기입니다: {device}")
+    server = args.server or default_server(live.server.listen, live.server.port)
+    route = build_route(
+        waypoints, heading_deg=args.heading, before_m=args.before, after_m=args.after
+    )
+    try:
+        return run_simulation(server, device, route, speed_kmh=args.speed, interval_s=args.interval)
+    except KeyboardInterrupt:
+        print("\n시뮬레이션을 멈췄습니다.", file=sys.stderr)
+        return 130
+
+
 def cmd_serve(args, conn, settings) -> int:
     import logging
 
@@ -379,6 +409,8 @@ def _recording_config(args):
 
 
 def cmd_clips_list(args, conn, settings) -> int:
+    from datetime import timedelta
+
     from .live.clips import list_clips
     from .timeutil import from_db
 
@@ -392,10 +424,18 @@ def cmd_clips_list(args, conn, settings) -> int:
         start, end = from_db(r["window_start"]), from_db(r["window_end"])
         mark = " [보호]" if r["protected"] else ""
         path = r["viewing_path"] or r["original_path"] or f"({r['failure_reason']})"
+        length = f"통과±여유 {(end - start).total_seconds():.0f}초"
+        if r["covered_start"] and r["covered_end"]:
+            # 저장한 영상은 시각 오차만큼 앞뒤가 더 길다(clips.py 와 같은 계산)
+            unc = timedelta(seconds=r["time_uncertainty_seconds"] or 0)
+            video = min(from_db(r["covered_end"]), end + unc) - max(
+                from_db(r["covered_start"]), start - unc
+            )
+            length += f", 영상 {video.total_seconds():.0f}초"
         print(
             f"{r['id']}  {fmt_local(from_db(r['estimated_passage_at']), tz)}  {r['device_id']}  "
             f"{r['camera_name'] or r['camera_id']}  {status_text.get(r['status'], r['status'])}"
-            f"{mark}  {(end - start).total_seconds():.0f}초"
+            f"{mark}  {length}"
         )
         print(f"    {path}")
     return 0
@@ -600,6 +640,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--lat", type=float, default=37.5665, help="점검 위치 위도 (기본: 서울시청)")
     p.add_argument("--lon", type=float, default=126.9780, help="점검 위치 경도")
+    p.set_defaults(no_settings=True)
+    p = add(
+        groups,
+        "simulate",
+        cmd_simulate,
+        "운전 없이 시험: 켜 둔 serve 에 지정한 지점을 지나가는 GPS를 Traccar 형식으로 실시간 전송",
+    )
+    p.add_argument("--lat", type=float, help="지나갈 지점(카메라 위치 등) 위도")
+    p.add_argument("--lon", type=float, help="지나갈 지점 경도")
+    p.add_argument(
+        "--via", action="append", metavar="위도,경도", help="경유지(여러 번 지정하면 차례로 지나감)"
+    )
+    p.add_argument(
+        "--heading", type=float, default=0.0, help="지점이 하나일 때 진행 방향(도, 0=북쪽)"
+    )
+    p.add_argument("--speed", type=float, default=60.0, help="속도 km/h (기본 60)")
+    p.add_argument("--before", type=float, default=1000.0, help="첫 지점 앞에서 출발할 거리 m")
+    p.add_argument("--after", type=float, default=500.0, help="마지막 지점을 지나 더 갈 거리 m")
+    p.add_argument("--interval", type=float, default=1.0, help="위치 전송 간격 초 (기본 1)")
+    p.add_argument("--device", help="기기 식별자 (기본: 설정의 첫 기기)")
+    p.add_argument("--server", help="serve 주소 (기본: http://127.0.0.1:<설정 포트>)")
     p.set_defaults(no_settings=True)
 
     clips = groups.add_parser("clips", help="자동 저장된 CCTV 클립")

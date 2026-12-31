@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import os
 import re
 import secrets
@@ -15,6 +16,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,6 +80,19 @@ def tailscale_address() -> str | None:
         return None
     words = done.stdout.split() if done.returncode == 0 else []
     return words[0] if words else None
+
+
+def serve_health(listen: str, port: int) -> dict | None:
+    """이 포트에서 gps2cctv serve 가 응답하면 /health 내용, 아니면 None."""
+    host = "127.0.0.1" if listen in ("0.0.0.0", "", "::") else listen
+    host = f"[{host}]" if ":" in host else host
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 시스템 프록시 무시
+    try:
+        with opener.open(f"http://{host}:{port}/health", timeout=2) as response:
+            data = json.loads(response.read(65536))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("ok") is True else None
 
 
 def _check_port(listen: str, port: int) -> tuple[bool, str]:
@@ -207,6 +222,14 @@ def run_check(
         )
 
     ok, detail = _check_port(live.server.listen, live.server.port)
+    if not ok and (health := serve_health(live.server.listen, live.server.port)) is not None:
+        ok, detail = (
+            True,
+            (
+                f"serve 가 이미 실행 중입니다(받은 위치 {health.get('accepted', 0)}개, "
+                f"저장한 클립 {health.get('clips_saved', 0)}개)"
+            ),
+        )
     line("정상" if ok else "주의", "GPS 수신 포트", detail)
 
     cameras: list[CameraRecord] = []
@@ -262,6 +285,7 @@ def run_check(
                 "[its] cctv_type 을 1 로 바꿔 보세요.",
             )
 
+    working: CameraRecord | None = None
     if cameras:
         timeout = live.recording.stream_request_timeout_seconds
         errors = []
@@ -272,6 +296,7 @@ def run_check(
                 errors.append(f"{cam.name or '(이름 없음)'}: {exc}")
                 continue
             line("정상", "CCTV 영상 받기", f"{cam.name or '(이름 없음)'} — {detail}")
+            working = cam
             break
         else:
             line(
@@ -303,11 +328,21 @@ def run_check(
     if result.problems:
         out(f"문제 {result.problems}건을 고친 뒤 다시 점검하세요.")
         return 1
+    windows = os.name == "nt"
+    serve_cmd = r"windows\start.bat" if windows else f"gps2cctv --config {config_path} serve"
     out(
         "준비 완료"
         + (f"(주의 {result.warnings}건은 확인만 하세요)" if result.warnings else "")
-        + f". 이제 실행하세요: gps2cctv --config {config_path} serve"
+        + f". 이제 실행하세요: {serve_cmd}"
     )
+    if working is not None:
+        simulate_cmd = (
+            r"windows\simulate.bat" if windows else f"gps2cctv --config {config_path} simulate"
+        )
+        out(
+            f"운전 없이 시험하려면 serve 를 켠 채 다른 창에서 ({working.name or '이 카메라'} 앞을 지나감):\n"
+            f"  {simulate_cmd} --lat {working.latitude:.6f} --lon {working.longitude:.6f}"
+        )
     return 0
 
 
