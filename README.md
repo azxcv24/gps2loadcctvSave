@@ -67,6 +67,15 @@ docker compose up -d --build                 # Docker
 docker compose logs -f                       # '녹화 대기 시작', '통과 감지', '클립 saved'
 ```
 
+**운전 없이 시험하기**: serve 를 켠 채 다른 창에서 `simulate` 를 실행하면, 지정한 지점(카메라 위치)을 지나가는 GPS를 Traccar 앱과 같은 형식으로 실시간으로 보냅니다. `check` 가 마지막 줄에 영상이 받아지는 카메라의 좌표를 넣은 명령을 알려 줍니다.
+
+```bash
+gps2cctv --config config.toml simulate --lat 37.4602 --lon 127.0401          # 북쪽으로 60km/h 로 지나감
+gps2cctv --config config.toml simulate --via 37.46,127.04 --via 37.47,127.05 --speed 90  # 경유지를 차례로
+```
+
+1~2분 뒤 serve 창에 `통과 감지` → `클립 saved` 가 나오면 끝까지 동작한 것입니다.
+
 ### 4) 휴대폰 설정
 
 Traccar Client 앱에서 서버 URL을 `http://서버주소:5055`, 기기 식별자를 위 `id`와 같게, **전송 간격을 1~5초**로 맞춥니다(기본 300초로는 동작하지 않습니다). 자세한 내용은 [`docs/TRACCAR_SETUP.md`](docs/TRACCAR_SETUP.md).
@@ -110,7 +119,7 @@ gps2cctv --config config.toml clips mark --device <기기ID> --time 2026-10-27T1
 | 저장 시 암호화 | 미구현. DB·클립·버퍼 파일은 실행 계정만 읽을 수 있는 권한(파일 0600, 폴더 0700)으로만 보호 |
 | 영상 속 차량·번호판·얼굴 인식 | 하지 않음(설계상 제외) |
 
-검증 방법: 테스트 209개(리눅스에서 실행). 리눅스·윈도우 테스트와 윈도우 설치 스크립트를 실제로 돌려 보는 GitHub Actions 설정(`.github/workflows/tests.yml`)이 들어 있으며, 저장소 설정에서 Actions를 켜면 push 할 때마다 실행됩니다. 그중 통합 테스트는 ffmpeg로 실제 실시간 HLS 스트림을 띄우고, Traccar 형식 HTTP로 GPS를 실시간 전송해 카메라 앞을 지나간 뒤 저장된 mp4 길이가 "통과 구간 + 앞뒤 2초 + 시각 오차"와 맞는지 ffprobe로 확인합니다.
+검증 방법: 테스트 219개(리눅스에서 실행). 리눅스·윈도우 테스트와 윈도우 설치 스크립트를 실제로 돌려 보는 GitHub Actions 설정(`.github/workflows/tests.yml`)이 들어 있으며, 저장소 설정에서 Actions를 켜면 push 할 때마다 실행됩니다. 그중 통합 테스트는 ffmpeg로 실제 실시간 HLS 스트림을 띄우고, Traccar 형식 HTTP로 GPS를 실시간 전송해 카메라 앞을 지나간 뒤 저장된 mp4 길이가 "통과 구간 + 앞뒤 2초 + 시각 오차"와 맞는지 ffprobe로 확인합니다. 실제 공공 CCTV 영상과 실제 카메라 위치로 전체 흐름을 돌려 본 결과는 [`docs/REAL_DATA_TEST.md`](docs/REAL_DATA_TEST.md)에 있습니다.
 
 ### 주의
 
@@ -616,7 +625,8 @@ docs/PLAN.md          실행 계획과 문서 검토 결과
 docs/decisions/       설계 결정 기록(ADR)
 docs/TRACCAR_SETUP.md Traccar 앱 설정 가이드
 docs/WINDOWS.md       윈도우 PC 설치·사용 가이드
-windows/              윈도우 설치(install.bat)·실행(start.bat)·점검(check.bat) 스크립트
+docs/REAL_DATA_TEST.md 실제 CCTV 영상으로 해 본 시험 기록
+windows/              윈도우 설치(install.bat)·실행(start.bat)·점검(check.bat)·주행 시험(simulate.bat) 스크립트
 .github/workflows/    리눅스·윈도우 자동 테스트
 config.example.toml   설정 예시(기본값)
 Dockerfile, docker-compose.yml  서버 실행
